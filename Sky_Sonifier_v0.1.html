@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Sonifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet night instrument, precise like an observatory log.
+   IDEA: a brass-less astrolabe: the wheel is the instrument, the controls its rete.
+   PICTURE: the live sky wheel around the listener's head (horizon or zodiac).
+   COLOUR and TYPE: deep sea-black night, pale silver ink, one vermilion accent for the Sun; Spectral + IBM Plex Sans.
+   LAYOUT: wheel left, rete of controls right; bodies, events and MIDI below; stacks under 900px. */
+:root{color-scheme:dark;--bg:#0b1519;--panel:#11212a;--line:#22414d;--ink:#e3edf0;--dim:#8fa9b2;--acc:#ff6b4a;--cool:#7fd0e6}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:700;margin:0;line-height:1.05}
+h1{font-size:clamp(28px,4vw,42px);text-wrap:balance}
+h2{font-size:22px;margin-bottom:10px}
+.band{padding:clamp(18px,3vw,40px) max(4vw,14px)}
+.top{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--line)}
+.sub{color:var(--dim);margin:6px 0 0;max-width:62ch}
+.clock{text-align:right}
+.clock b{display:block;font:600 clamp(20px,2.6vw,28px)/1.1 "IBM Plex Sans";font-variant-numeric:tabular-nums;white-space:nowrap}
+.clock span{color:var(--dim);font-size:13px}
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:start}
+.fig{position:relative;aspect-ratio:1/1;max-height:78vh;width:100%;margin:auto}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.over{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.over button{pointer-events:auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:14px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
+label.inl{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink);background:#0b1a20;border:1px solid var(--line);border-radius:7px;min-height:44px;padding:6px 10px;width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
+input[type=range]{padding:0;accent-color:var(--cool);background:none;border:0}
+button{cursor:pointer;width:auto;font-weight:500}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1b0b06;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.val{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.hint{font-size:13px;color:var(--dim);margin:0}
+.warn{color:var(--acc)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--dim);font-weight:500;font-size:13px}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+.g{font-size:18px;display:inline-block;width:1.4em}
+.lower{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px}
+.ev{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
+.ev li{display:flex;gap:10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.ev time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.map td,.map th{white-space:normal;text-align:left}
+.scroll{overflow-x:auto}
+@media(max-width:900px){.main,.lower{grid-template-columns:minmax(0,1fr)}.clock{text-align:left}}
+@media(max-width:600px){.row,.row3{grid-template-columns:minmax(0,1fr)}table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div>
+    <h1>Sky Sonifier</h1>
+    <p class="sub">The solar system as heard from your place on Earth: synodic cycles transposed by octaves, each body placed where it really is.</p>
+  </div>
+  <div class="clock"><b id="skyClock">—</b><span id="skyMeta">loading the sky…</span></div>
+</header>
+
+<main class="band main">
+  <div>
+    <div class="fig" id="fig"><canvas id="wheel"></canvas>
+      <div class="over" id="over"><button class="pri" id="startBtn">Start listening</button></div>
+    </div>
+    <p class="hint" id="engineNote"></p>
+  </div>
+
+  <div class="panel">
+    <div class="btns">
+      <button id="playBtn" class="pri">Pause</button>
+      <button id="revBtn">Reverse time</button>
+      <button id="nowBtn">Jump to now</button>
+    </div>
+    <label>Sky speed <span><span class="val" id="sVal"></span> · <span id="sDesc"></span></span>
+      <input type="range" id="sky" min="0" max="26" step="0.01" value="0"></label>
+    <label>Register above sky speed <span><span class="val" id="dVal"></span> · pitch octave <span id="pVal"></span></span>
+      <input type="range" id="reg" min="0" max="36" step="1" value="32"></label>
+    <div class="btns" id="presets"></div>
+    <div class="row">
+      <label>Octave layout
+        <select id="spread"><option value="true">True ratios (beats intact)</option><option value="fold">Folded into one octave</option><option value="spread">Spread for clarity</option></select></label>
+      <label>Listening frame
+        <select id="frame"><option value="sky">Sky (horizon)</option><option value="chart">Chart (Ascendant left)</option><option value="zodiac">Zodiac (Aries left)</option></select></label>
+    </div>
+    <details open><summary>Start moment and place</summary>
+      <div style="display:grid;gap:10px;margin-top:8px">
+        <div class="row">
+          <label>Local date and time<input type="datetime-local" id="dt" step="60"></label>
+          <label>Time zone<select id="tz"></select></label>
+        </div>
+        <div class="row3">
+          <label>Latitude °<input type="number" id="lat" step="0.0001" min="-90" max="90"></label>
+          <label>Longitude °<input type="number" id="lon" step="0.0001" min="-180" max="180"></label>
+          <label>Facing (sky frame)<select id="head"><option value="180">South</option><option value="0">North</option><option value="90">East</option><option value="270">West</option></select></label>
+        </div>
+        <div class="btns">
+          <button class="pri" id="goBtn">Go to this moment</button>
+          <button id="geoBtn">Use my location</button>
+          <label class="inl"><input type="checkbox" id="natal"> Natal anchor at this moment</label>
+        </div>
+        <p class="hint" id="placeNote">Default: Antwerp. Times convert with the historical rules of the chosen zone.</p>
+      </div>
+    </details>
+    <details><summary>Sound</summary>
+      <div style="display:grid;gap:10px;margin-top:8px">
+        <div class="row">
+          <label>Volume<input type="range" id="vol" min="0" max="1" step="0.01" value="0.7"></label>
+          <label>Magnitude dynamics <span class="val" id="kVal"></span><input type="range" id="kmag" min="0" max="4" step="0.1" value="1.5"></label>
+        </div>
+        <div class="row">
+          <label>Output
+            <select id="panMode"><option value="HRTF">Headphones (HRTF binaural)</option><option value="equalpower">Speakers (stereo pan)</option></select></label>
+          <div style="display:grid;gap:6px;align-content:center">
+            <label class="inl"><input type="checkbox" id="earth" checked> Earth muffles bodies below the horizon</label>
+            <label class="inl"><input type="checkbox" id="chimes" checked> Aspect chimes</label>
+          </div>
+        </div>
+      </div>
+    </details>
+  </div>
+</main>
+
+<section class="band lower">
+  <div>
+    <h2>Bodies</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>On</th><th>Body</th><th>Zodiac</th><th>Alt</th><th>Elong.</th><th>Mag</th><th>Tone Hz</th><th>Pulse</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+    <p class="hint">℞ marks retrograde motion. Tone and pulse rates follow each body's true momentary synodic rate.</p>
+  </div>
+  <div>
+    <h2>Sky events</h2>
+    <ul class="ev" id="events"><li><span>Events appear here as they happen in sky time.</span></li></ul>
+  </div>
+</section>
+
+<section class="band">
+  <h2>MIDI out</h2>
+  <div class="panel">
+    <div class="btns">
+      <button id="midiBtn">Enable MIDI</button>
+      <label style="flex:1 1 220px">Output<select id="midiOut"><option value="">—</option></select></label>
+      <label style="flex:0 1 140px">First channel<select id="midiCh"></select></label>
+      <label style="flex:0 1 160px">Clock follows<select id="clockBody"></select></label>
+    </div>
+    <div class="btns">
+      <label class="inl"><input type="checkbox" id="mCC" checked> 14-bit CC stream</label>
+      <label class="inl"><input type="checkbox" id="mEv" checked> Event notes</label>
+      <label class="inl"><input type="checkbox" id="mClk" checked> MIDI clock</label>
+      <span class="hint" id="midiNote">Web MIDI works in Chrome. In an embedded view it may be blocked: run the downloaded file from localhost.</span>
+    </div>
+    <details><summary>MIDI map</summary>
+      <div class="scroll"><table class="map">
+        <thead><tr><th>Message</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>Channel</td><td>One per body, from the first channel: Sun, Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Pluto. Aspects on channel 16.</td></tr>
+          <tr><td>CC 16/48</td><td>Direction in the listening frame, 0–360° clockwise from front (14-bit)</td></tr>
+          <tr><td>CC 17/49</td><td>Elevation, −90° to +90° (altitude in sky frame, ecliptic latitude otherwise)</td></tr>
+          <tr><td>CC 18/50</td><td>Ecliptic longitude, 0–360° (tropical, of date)</td></tr>
+          <tr><td>CC 19/51</td><td>Elongation from the Sun, 0–180°</td></tr>
+          <tr><td>CC 20/52</td><td>Brightness: magnitude relative to the body's mean, ±12 dB mapped to 0–1</td></tr>
+          <tr><td>CC 21/53</td><td>Synodic phase, 0–1 (0 = conjunction with the Sun, new Moon, 0° Aries for the Sun)</td></tr>
+          <tr><td>Note 60</td><td>Synodic downbeat (velocity 127) and half-cycle: opposition / inferior conjunction / full Moon / 0° Libra (velocity 64)</td></tr>
+          <tr><td>Note 36 / 48</td><td>Body rises / sets</td></tr>
+          <tr><td>Note 72</td><td>Station: velocity 127 turning retrograde, 64 turning direct</td></tr>
+          <tr><td>Ch 16: CC 22, CC 23, note 36–40</td><td>Exact aspect: CC 22 and 23 carry the two body numbers (0–9), then note 36 conjunction, 37 sextile, 38 square, 39 trine, 40 opposition</td></tr>
+          <tr><td>Clock</td><td>24 ppqn locked to the chosen body's synodic phase; beats per cycle are folded by octaves to keep the tempo between 80 and 160 BPM, with the downbeat on the conjunction. Start/Stop follow play/pause.</td></tr>
+        </tbody>
+      </table></div>
+    </details>
+  </div>
+</section>
+
+<section class="band">
+  <details><summary>How the sky becomes sound</summary>
+    <div style="max-width:72ch;display:grid;gap:8px;margin-top:8px">
+      <p class="hint"><b>Pitch.</b> Each body's tone is its synodic cycle as seen from Earth (tropical year for the Sun, synodic month for the Moon), multiplied by 2 to the power of the pitch octave. At real time with register 32 the Sun averages 136.10 Hz (a little higher around perihelion in January, lower in July), because every tone follows the true momentary rate. With true ratios, the beat between the Sun and an outer planet equals that planet's heliocentric orbital frequency.</p>
+      <p class="hint"><b>Time.</b> Sky speed runs the ephemeris 2<sup>n</sup> times faster. Register 0 means one pulse per real synodic cycle, downbeat on the conjunction; integer registers above that keep the downbeats aligned. Fast cycles turn from pulses into tones between about 6 and 24 Hz.</p>
+      <p class="hint"><b>Space.</b> Sky frame: real azimuth and altitude from your place. Chart frame: the zodiac around your head with the Ascendant on your left (natal Ascendant when anchored). When the sky spins faster than hearing can follow, positions blur toward the centre.</p>
+      <p class="hint"><b>Colour and level.</b> Elongation from the Sun opens the timbre: near the Sun a body is veiled, at opposition it is bright. Loudness follows apparent magnitude around each body's mean. Retrograde adds a slow shimmer and reverses the pulse envelopes.</p>
+      <p class="hint"><b>Accuracy.</b> Astronomy Engine (VSOP87 and friends, about 1 arcminute) when it loads, otherwise a built-in Keplerian approximation. Sky time stays between 1600 and 2500 and bounces at the edges.</p>
+    </div>
+  </details>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js" onerror="window.__aeFail=true"></script>
+<script>
+{
+'use strict';
+// ---------- constants ----------
+const R2D=180/Math.PI, D2R=Math.PI/180, DAY=86400, TAU=2*Math.PI;
+const VS='︎';
+const BODIES=[
+ {id:'Sun',g:'☉',P:365.24219,mix:-9,mean:-26.74,lane:0,col:'#ff6b4a'},
+ {id:'Moon',g:'☽',P:29.530589,mix:-17,mean:-10,lane:2,col:'#dfe6ee'},
+ {id:'Mercury',g:'☿',P:115.8775,mix:-14,mean:0,lane:1,col:'#b9c6a3'},
+ {id:'Venus',g:'♀',P:583.9214,mix:-12,mean:-4.2,lane:1,col:'#f3e3b0'},
+ {id:'Mars',g:'♂',P:779.9361,mix:-12,mean:0.5,lane:2,col:'#ff8c6b'},
+ {id:'Jupiter',g:'♃',P:398.884,mix:-12,mean:-2.3,lane:-1,col:'#e8c49a'},
+ {id:'Saturn',g:'♄',P:378.0919,mix:-13,mean:0.6,lane:0,col:'#d8c27a'},
+ {id:'Uranus',g:'♅',P:369.656,mix:-14,mean:5.7,lane:1,col:'#8fe3df'},
+ {id:'Neptune',g:'♆',P:367.4867,mix:-14,mean:7.8,lane:2,col:'#7fa9ff'},
+ {id:'Pluto',g:'♇',P:366.7207,mix:-16,mean:14.4,lane:3,col:'#c7a3d9'}];
+const NB=BODIES.length;
+BODIES.forEach(b=>{const f=Math.pow(2,32)/(b.P*DAY);b.fold=Math.ceil(Math.log2(110/f));b.foldHz=f*Math.pow(2,b.fold);});
+const SIGNS=['♈','♉','♊','♋','♌','♍','♎','♏','♐','♑','♒','♓'];
+const ASPECTS=[{a:0,n:'conjunction',c:'#ffd27a'},{a:60,n:'sextile',c:'#7fd0e6'},{a:90,n:'square',c:'#ff6b4a'},{a:120,n:'trine',c:'#7fd0e6'},{a:180,n:'opposition',c:'#ff6b4a'}];
+const UT_MIN=(1600-2000)*365.2425, UT_MAX=(2500-2000)*365.2425;
+const J2000MS=Date.UTC(2000,0,1,12);
+const $=id=>document.getElementById(id);
+const norm=x=>((x%360)+360)%360;
+const wrap180=x=>{x=norm(x);return x>180?x-360:x;};
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- time zones ----------
+function tzOffsetMs(ms,tz){
+  const f=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',era:'short'});
+  const p={};for(const x of f.formatToParts(new Date(ms)))p[x.type]=x.value;
+  let y=+p.year;if(p.era&&/^B/.test(p.era))y=1-y;
+  const d=new Date(0);d.setUTCFullYear(y,+p.month-1,+p.day);d.setUTCHours(+p.hour,+p.minute,+p.second,0);
+  return d.getTime()-Math.floor(ms/1000)*1000;
+}
+function zonedToUtcMs(str,tz){
+  const m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(str);if(!m)return NaN;
+  const d=new Date(0);d.setUTCFullYear(+m[1],+m[2]-1,+m[3]);d.setUTCHours(+m[4],+m[5],0,0);
+  const g=d.getTime();let t=g-tzOffsetMs(g,tz);const o2=tzOffsetMs(t,tz);t=g-o2;return t;
+}
+function utcMsToLocalStr(ms,tz){
+  const off=tzOffsetMs(ms,tz);const d=new Date(ms+off);
+  const pad=(n,l=2)=>String(n).padStart(l,'0');
+  return `${pad(d.getUTCFullYear(),4)}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+function fmtSky(ut,tz){
+  const ms=J2000MS+ut*DAY*1000;
+  try{return new Intl.DateTimeFormat('en-GB',{timeZone:tz,year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms));}
+  catch(e){return new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC';}
+}
+
+// ---------- fallback ephemeris (JPL approximate elements 1800–2050, low-precision Moon) ----------
+const EL={
+ Mercury:[0.38709927,0.00000037,0.20563593,0.00001906,7.00497902,-0.00594749,252.25032350,149472.67411175,77.45779628,0.16047689,48.33076593,-0.12534081],
+ Venus:[0.72333566,0.00000390,0.00677672,-0.00004107,3.39467605,-0.00078890,181.97909950,58517.81538729,131.60246718,0.00268329,76.67984255,-0.27769418],
+ Earth:[1.00000261,0.00000562,0.01671123,-0.00004392,-0.00001531,-0.01294668,100.46457166,35999.37244981,102.93768193,0.32327364,0,0],
+ Mars:[1.52371034,0.00001847,0.09339410,0.00007882,1.84969142,-0.00813131,-4.55343205,19140.30268499,-23.94362959,0.44441088,49.55953891,-0.29257343],
+ Jupiter:[5.20288700,-0.00011607,0.04838624,-0.00013253,1.30439695,-0.00183714,34.39644051,3034.74612775,14.72847983,0.21252668,100.47390909,0.20469106],
+ Saturn:[9.53667594,-0.00125060,0.05386179,-0.00050991,2.48599187,0.00193609,49.95424423,1222.49362201,92.59887831,-0.41897216,113.66242448,-0.28867794],
+ Uranus:[19.18916464,-0.00196176,0.04725744,-0.00004397,0.77263783,-0.00242939,313.23810451,428.48202785,170.95427630,0.40805281,74.01692503,0.04240589],
+ Neptune:[30.06992276,0.00026291,0.00859048,0.00005105,1.77004347,0.00035372,-55.12002969,218.45945325,44.96476227,-0.32241464,131.78422574,-0.00508664],
+ Pluto:[39.48211675,-0.00031596,0.24882730,0.00005170,17.14001206,0.00004818,238.92903833,145.20780515,224.06891629,-0.04062942,110.30393684,-0.01183482]};
+function kep(id,T){
+  const e=EL[id],a=e[0]+e[1]*T,ec=e[2]+e[3]*T,I=(e[4]+e[5]*T)*D2R,L=e[6]+e[7]*T,w=e[8]+e[9]*T,O=e[10]+e[11]*T;
+  const M=wrap180(L-w)*D2R,om=(w-O)*D2R,Om=O*D2R;let E=M+ec*Math.sin(M);
+  for(let i=0;i<8;i++)E-=(E-ec*Math.sin(E)-M)/(1-ec*Math.cos(E));
+  const xp=a*(Math.cos(E)-ec),yp=a*Math.sqrt(1-ec*ec)*Math.sin(E);
+  const co=Math.cos(om),so=Math.sin(om),cO=Math.cos(Om),sO=Math.sin(Om),cI=Math.cos(I),sI=Math.sin(I);
+  return[(co*cO-so*sO*cI)*xp+(-so*cO-co*sO*cI)*yp,(co*sO+so*cO*cI)*xp+(-so*sO+co*cO*cI)*yp,so*sI*xp+co*sI*yp];
+}
+function moonLow(T){
+  const s=x=>Math.sin(x*D2R),c=x=>Math.cos(x*D2R);
+  const lon=218.32+481267.881*T+6.29*s(135.0+477198.87*T)-1.27*s(259.3-413335.36*T)+0.66*s(235.7+890534.22*T)+0.21*s(269.9+954397.74*T)-0.19*s(357.5+35999.05*T)-0.11*s(186.5+966404.03*T);
+  const lat=5.13*s(93.3+483202.02*T)+0.28*s(228.2+960400.89*T)-0.28*s(318.3+6003.15*T)-0.17*s(217.6-407332.21*T);
+  const par=0.9508+0.0518*c(135.0+477198.87*T)+0.0095*c(259.3-413335.36*T)+0.0078*c(235.7+890534.22*T)+0.0028*c(269.9+954397.74*T);
+  return{lon:norm(lon),lat,par,dist:6378.14/Math.sin(par*D2R)/149597870.7};
+}
+const vlen=v=>Math.hypot(v[0],v[1],v[2]);
+const vang=(a,b)=>Math.acos(clamp((a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/(vlen(a)*vlen(b)),-1,1))*R2D;
+const sph2v=(lon,lat,r)=>[r*Math.cos(lat*D2R)*Math.cos(lon*D2R),r*Math.cos(lat*D2R)*Math.sin(lon*D2R),r*Math.sin(lat*D2R)];
+const oblq=T=>23.439291-0.0130042*T;
+function eclToHor(lon,lat,eps,lst,phi){
+  const l=lon*D2R,b=lat*D2R,e=eps*D2R;
+  const ra=Math.atan2(Math.sin(l)*Math.cos(e)-Math.tan(b)*Math.sin(e),Math.cos(l));
+  const dec=Math.asin(Math.sin(b)*Math.cos(e)+Math.cos(b)*Math.sin(e)*Math.sin(l));
+  const H=(lst*D2R-ra),p=phi*D2R;
+  const alt=Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H));
+  const az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(p)-Math.tan(dec)*Math.cos(p))*R2D+180;
+  return{alt:alt*R2D,az:norm(az)};
+}
+function magLow(id,r,D,R){
+  const a=Math.acos(clamp((r*r+D*D-R*R)/(2*r*D),-1,1))*R2D,k=5*Math.log10(r*D);
+  switch(id){case'Mercury':return -0.42+k+0.038*a-2.73e-4*a*a+2e-6*a*a*a;case'Venus':return -4.40+k+9e-4*a+2.39e-4*a*a-6.5e-7*a*a*a;
+  case'Mars':return -1.52+k+0.016*a;case'Jupiter':return -9.40+k+0.005*a;case'Saturn':return -8.88+k;case'Uranus':return -7.19+k;case'Neptune':return -6.87+k;default:return -1.0+k;}
+}
+const FB={
+  name:'approximate built-in engine',
+  core(ut){ // longitudes, phases (fast)
+    const T=ut/36525,prec=1.396971*T,E=kep('Earth',T),out=[],lE=Math.atan2(E[1],E[0])*R2D;
+    const sunG=[-E[0],-E[1],-E[2]];
+    for(const b of BODIES){
+      let g,ph;
+      if(b.id==='Sun'){g=sunG;}
+      else if(b.id==='Moon'){const m=moonLow(T);g=sph2v(m.lon-prec,m.lat,m.dist);g.moon=m;}
+      else{const h=kep(b.id,T);g=[h[0]-E[0],h[1]-E[1],h[2]-E[2]];g.h=h;}
+      const lon=norm(Math.atan2(g[1],g[0])*R2D+prec),lat=Math.atan2(g[2],Math.hypot(g[0],g[1]))*R2D;
+      if(b.id==='Sun')ph=lon/360;
+      else if(b.id==='Moon')ph=norm(lon-out[0].lon)/360;
+      else{const lp=Math.atan2(g.h[1],g.h[0])*R2D;ph=(b.id==='Mercury'||b.id==='Venus')?norm(lp-lE+180)/360:norm(lE-lp+180)/360;}
+      out.push({lon,lat,ph,g});
+    }
+    return out;
+  },
+  full(ut,obs){
+    const T=ut/36525,c=this.core(ut),eps=oblq(T),gmst=norm(280.46061837+360.98564736629*ut),lst=norm(gmst+obs.lon);
+    const E=kep('Earth',T),R=vlen(E),sun=c[0].g;
+    const bodies=c.map((x,i)=>{
+      const b=BODIES[i];const hz=eclToHor(x.lon,x.lat,eps,lst,obs.lat);let mag,elong=b.id==='Sun'?0:vang(x.g,sun);
+      if(b.id==='Sun')mag=-26.74+5*Math.log10(R);
+      else if(b.id==='Moon'){const a=180-elong;mag=-12.73+0.026*a+4e-9*a**4;hz.alt-=Math.asin(Math.sin(x.g.moon.par*D2R)*Math.cos(hz.alt*D2R))*R2D;}
+      else mag=magLow(b.id,vlen(x.g.h),vlen(x.g),R);
+      return{lon:x.lon,lat:x.lat,ph:x.ph,alt:hz.alt,az:hz.az,elong,mag};
+    });
+    return{bodies,lst,eps};
+  }
+};
+// ---------- Astronomy Engine adapter ----------
+const AE=window.Astronomy&&!window.__aeFail?{
+  name:'Astronomy Engine 2.1.19',
+  ecl(v){const A=window.Astronomy;return A.Ecliptic.length>=3?A.Ecliptic(v.x,v.y,v.z):A.Ecliptic(v);},
+  core(ut){
+    const A=window.Astronomy,t=A.MakeTime(ut),out=[];
+    const eh=A.HelioVector('Earth',t),lE=this.ecl(eh).elon;
+    for(const b of BODIES){
+      const gv=A.GeoVector(b.id,t,true),ec=this.ecl(gv);let ph;
+      if(b.id==='Sun')ph=ec.elon/360;
+      else if(b.id==='Moon')ph=A.MoonPhase(t)/360;
+      else{const lp=this.ecl(A.HelioVector(b.id,t)).elon;ph=(b.id==='Mercury'||b.id==='Venus')?norm(lp-lE+180)/360:norm(lE-lp+180)/360;}
+      out.push({lon:ec.elon,lat:ec.elat,ph,g:[gv.x,gv.y,gv.z]});
+    }
+    return out;
+  },
+  full(ut,obs){
+    const A=window.Astronomy,t=A.MakeTime(ut),o=new A.Observer(obs.lat,obs.lon,0),c=this.core(ut),sun=c[0].g;
+    const bodies=c.map((x,i)=>{
+      const b=BODIES[i],eq=A.Equator(b.id,t,o,true,true),h=A.Horizon(t,o,eq.ra,eq.dec,'normal');
+      let mag=b.mean;
+      if(b.id==='Sun')mag=-26.74+5*Math.log10(vlen(x.g));else try{mag=A.Illumination(b.id,t).mag;}catch(e){}
+      return{lon:x.lon,lat:x.lat,ph:x.ph,alt:h.altitude,az:h.azimuth,elong:b.id==='Sun'?0:vang(x.g,sun),mag};
+    });
+    const lst=norm(A.SiderealTime(t)*15+obs.lon);
+    return{bodies,lst,eps:oblq(ut/36525)};
+  }
+}:null;
+let ENG=AE||FB;
+function angles(lst,eps,phi){
+  const r=lst*D2R,e=eps*D2R,p=phi*D2R;
+  const mc=norm(Math.atan2(Math.sin(r),Math.cos(r)*Math.cos(e))*R2D);
+  const asc=norm(Math.atan2(Math.cos(r),-(Math.sin(r)*Math.cos(e)+Math.tan(p)*Math.sin(e)))*R2D);
+  return{asc,mc};
+}
+function computeSky(ut,obs){
+  let s;
+  try{s=ENG.full(ut,obs);}catch(e){if(ENG!==FB){console.warn('AE failed, falling back',e);ENG=FB;engineNote();s=FB.full(ut,obs);}else throw e;}
+  Object.assign(s,angles(s.lst,s.eps,obs.lat));return s;
+}
+function corePhases(ut){try{return ENG.core(ut);}catch(e){ENG=FB;engineNote();return FB.core(ut);}}
+function engineNote(){$('engineNote').textContent=`Ephemeris: ${ENG.name}.`+(ENG===FB?' Astronomy Engine did not load, so positions are approximate (arcminutes for planets, about 0.3° for the Moon).':'');}
+
+// ---------- state ----------
+const st={ut:0,S:0,St:0,D:32,dir:1,playing:true,spread:'true',frame:'sky',head:180,obs:{lat:51.2194,lon:4.4025},tz:'Europe/Brussels',
+  kmag:1.5,earth:true,chimes:true,vol:0.7,pan:'HRTF',natal:null,mute:new Array(NB).fill(false)};
+let sky=null,prev=null,derived=[],lastPerf=performance.now(),rateSample=null;
+const cum=new Array(NB).fill(null);
+function offs(i){return st.spread==='true'?0:st.spread==='fold'?BODIES[i].fold:BODIES[i].fold+BODIES[i].lane;}
+function pingHz(i){const b=BODIES[i];return Math.min(3000,b.foldHz*2*(st.spread==='spread'?Math.pow(2,b.lane):1));}
+
+// ---------- UI setup ----------
+(function(){
+  let zones=[];try{zones=Intl.supportedValuesOf('timeZone');}catch(e){zones=['UTC','Europe/Brussels'];}
+  if(!zones.includes('UTC'))zones.unshift('UTC');
+  $('tz').innerHTML=zones.map(z=>`<option>${esc(z)}</option>`).join('');
+  $('midiCh').innerHTML=Array.from({length:7},(_,i)=>`<option value="${i}">${i+1}–${i+10}</option>`).join('');
+  $('clockBody').innerHTML=BODIES.map((b,i)=>`<option value="${i}">${b.id}</option>`).join('');
+  $('tbody').innerHTML=BODIES.map((b,i)=>`<tr><td><input type="checkbox" data-m="${i}" checked aria-label="${b.id} on"></td><td><span class="g" style="color:${b.col}">${b.g+VS}</span>${b.id}</td><td id="z${i}"></td><td id="a${i}"></td><td id="e${i}"></td><td id="m${i}"></td><td id="f${i}"></td><td id="p${i}"></td></tr>`).join('');
+  const P=[['Real-time drone',0,32],['A day in 21 s',12,20],['Planetary polyrhythm',22,0],['Pulses into tones',22,6]];
+  $('presets').innerHTML=P.map((p,i)=>`<button data-p="${i}">${p[0]}</button>`).join('');
+  $('presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;const p=P[+b.dataset.p];st.St=p[1];$('sky').value=p[1];st.D=p[2];$('reg').value=p[2];if(p[1]>=14&&st.frame==='sky'){setFrame(st.natal?'chart':'zodiac');}save();};
+  let saved={};try{saved=JSON.parse(localStorage.getItem('skysonifier')||'{}');}catch(e){}
+  const tz0=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){return'Europe/Brussels';}})();
+  st.tz=saved.tz&&zones.includes(saved.tz)?saved.tz:(zones.includes(tz0)?tz0:'UTC');
+  if(isFinite(saved.lat))st.obs.lat=saved.lat;if(isFinite(saved.lon))st.obs.lon=saved.lon;
+  for(const k of['spread','frame','head','kmag','earth','chimes','vol','pan'])if(saved[k]!==undefined)st[k]=saved[k];
+  if(isFinite(saved.D))st.D=saved.D;
+  $('tz').value=st.tz;$('lat').value=st.obs.lat;$('lon').value=st.obs.lon;$('head').value=st.head;$('spread').value=st.spread;$('frame').value=st.frame;
+  $('reg').value=st.D;$('kmag').value=st.kmag;$('earth').checked=st.earth;$('chimes').checked=st.chimes;$('vol').value=st.vol;$('panMode').value=st.pan;
+  const nowMs=Date.now();st.ut=(nowMs-J2000MS)/864e5;$('dt').value=utcMsToLocalStr(nowMs,st.tz);
+})();
+function save(){try{localStorage.setItem('skysonifier',JSON.stringify({tz:st.tz,lat:st.obs.lat,lon:st.obs.lon,spread:st.spread,frame:st.frame,head:st.head,kmag:st.kmag,earth:st.earth,chimes:st.chimes,vol:st.vol,pan:st.pan,D:st.D}));}catch(e){}}
+function setFrame(f){st.frame=f;$('frame').value=f;save();}
+function resetTracking(){cum.fill(null);prev=null;rateSample=null;scheduler.reset();clock.reset();}
+function goTo(ut){st.ut=clamp(ut,UT_MIN,UT_MAX);resetTracking();}
+$('sky').oninput=e=>{st.St=+e.target.value;};
+$('reg').oninput=e=>{st.D=+e.target.value;save();};
+$('spread').onchange=e=>{st.spread=e.target.value;scheduler.reset();save();};
+$('frame').onchange=e=>{st.frame=e.target.value;save();};
+$('head').onchange=e=>{st.head=+e.target.value;save();};
+$('kmag').oninput=e=>{st.kmag=+e.target.value;save();};
+$('earth').onchange=e=>{st.earth=e.target.checked;save();};
+$('chimes').onchange=e=>{st.chimes=e.target.checked;save();};
+$('vol').oninput=e=>{st.vol=+e.target.value;if(au)au.master.gain.setTargetAtTime(st.vol,au.ctx.currentTime,0.05);save();};
+$('panMode').onchange=e=>{st.pan=e.target.value;if(au)au.v.forEach(v=>{v.pan.panningModel=st.pan;});if(au)au.nv.forEach(v=>{v.pan.panningModel=st.pan;});save();};
+$('tz').onchange=e=>{st.tz=e.target.value;save();};
+$('lat').onchange=e=>{const v=+e.target.value;if(isFinite(v)&&Math.abs(v)<=89.9){st.obs.lat=v;save();}};
+$('lon').onchange=e=>{const v=+e.target.value;if(isFinite(v)&&Math.abs(v)<=180){st.obs.lon=v;save();}};
+$('tbody').onchange=e=>{const i=e.target.dataset.m;if(i!==undefined)st.mute[+i]=!e.target.checked;};
+$('playBtn').onclick=()=>{st.playing=!st.playing;$('playBtn').textContent=st.playing?'Pause':'Play';midi.transport(st.playing);};
+$('revBtn').onclick=()=>{st.dir*=-1;$('revBtn').textContent=st.dir>0?'Reverse time':'Forward time';};
+$('nowBtn').onclick=()=>{const n=Date.now();$('dt').value=utcMsToLocalStr(n,st.tz);goTo((n-J2000MS)/864e5);};
+$('goBtn').onclick=()=>{
+  const ms=zonedToUtcMs($('dt').value,st.tz);
+  if(!isFinite(ms)){$('placeNote').textContent='Enter a complete date and time.';return;}
+  const ut=(ms-J2000MS)/864e5;
+  if(ut<UT_MIN||ut>UT_MAX){$('placeNote').innerHTML='<span class="warn">Choose a moment between 1600 and 2500.</span>';return;}
+  goTo(ut);
+  const off=tzOffsetMs(ms,st.tz)/36e5;$('placeNote').textContent=`${$('dt').value.replace('T',' ')} in ${st.tz} = UTC${off>=0?'+':''}${+off.toFixed(3)} h.`;
+  if($('natal').checked)setNatal();
+};
+$('natal').onchange=e=>{if(e.target.checked){setNatal();}else{st.natal=null;if(st.frame==='chart')setFrame('sky');}};
+function setNatal(){const s=computeSky(st.ut,st.obs);st.natal={ut:st.ut,bodies:s.bodies.map(b=>({lon:b.lon,lat:b.lat})),asc:s.asc,mc:s.mc};setFrame('chart');}
+$('geoBtn').onclick=()=>{
+  if(!navigator.geolocation){$('placeNote').textContent='Location is not available here: enter coordinates.';return;}
+  navigator.geolocation.getCurrentPosition(p=>{st.obs.lat=+p.coords.latitude.toFixed(4);st.obs.lon=+p.coords.longitude.toFixed(4);$('lat').value=st.obs.lat;$('lon').value=st.obs.lon;$('placeNote').textContent='Location set from this device.';save();},
+  ()=>{$('placeNote').textContent='Location isn’t available in this view. Enter coordinates, or run the downloaded file from localhost.';},{timeout:8000});
+};
+
+// ---------- audio ----------
+let au=null;
+function mkWave(ctx,roll,n){const re=new Float32Array(n+1),im=new Float32Array(n+1);for(let k=1;k<=n;k++)im[k]=Math.pow(roll,k-1)/Math.pow(k,0.6);return ctx.createPeriodicWave(re,im);}
+function initAudio(){
+  const ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=3;comp.connect(ctx.destination);
+  const master=ctx.createGain();master.gain.value=st.vol;master.connect(comp);
+  const rich=mkWave(ctx,0.82,14),pingW=[0.15,0.35,0.6,0.85].map(r=>mkWave(ctx,r,10));
+  const L=ctx.listener;if(L.forwardX){L.forwardX.value=0;L.forwardY.value=0;L.forwardZ.value=-1;L.upX.value=0;L.upY.value=1;L.upZ.value=0;}else L.setOrientation(0,0,-1,0,1,0);
+  const mkPan=()=>{const p=ctx.createPanner();p.panningModel=st.pan;p.distanceModel='linear';p.refDistance=1;p.maxDistance=10;p.rolloffFactor=0;p.positionZ.value=-1;return p;};
+  const v=BODIES.map(()=>{
+    const tone=ctx.createOscillator(),chor=ctx.createOscillator();tone.setPeriodicWave(rich);chor.setPeriodicWave(rich);
+    const tg=ctx.createGain(),cg=ctx.createGain(),filt=ctx.createBiquadFilter(),vg=ctx.createGain(),pg=ctx.createGain(),dg=ctx.createGain(),pan=mkPan();
+    tg.gain.value=0;cg.gain.value=0;vg.gain.value=0;dg.gain.value=0;filt.type='lowpass';filt.Q.value=0.6;filt.frequency.value=2000;
+    tone.connect(tg).connect(filt);chor.connect(cg).connect(filt);filt.connect(vg);vg.connect(pg).connect(pan).connect(master);vg.connect(dg).connect(master);
+    tone.frequency.value=100;chor.frequency.value=100;tone.start();chor.start();
+    return{tone,chor,tg,cg,filt,vg,pg,dg,pan};
+  });
+  const nv=BODIES.map(()=>{const o=ctx.createOscillator(),g=ctx.createGain(),pan=mkPan();o.type='sine';g.gain.value=0;o.connect(g).connect(pan).connect(master);o.start();return{o,g,pan};});
+  au={ctx,master,v,nv,pingW,chimeCount:0};
+}
+$('startBtn').onclick=async()=>{
+  try{if(!au)initAudio();await au.ctx.resume();$('over').style.display='none';scheduler.reset();}
+  catch(e){$('startBtn').textContent='Audio unavailable';console.error(e);}
+};
+function setPos(p,th,el,t){const c=Math.cos(el*D2R);p.positionX.setTargetAtTime(Math.sin(th*D2R)*c,t,0.04);p.positionY.setTargetAtTime(Math.sin(el*D2R),t,0.04);p.positionZ.setTargetAtTime(-Math.cos(th*D2R)*c,t,0.04);}
+function updateAudio(){
+  if(!au)return;const t=au.ctx.currentTime;
+  derived.forEach((d,i)=>{
+    const V=au.v[i],b=BODIES[i],f=d.f;
+    const toneMix=f<18000?sstep(6,24,f):0,on=!st.mute[i];
+    V.tone.frequency.setTargetAtTime(clamp(f,0.001,20000),t,0.06);V.chor.frequency.setTargetAtTime(clamp(f*1.0045,0.001,20000),t,0.06);
+    V.tg.gain.setTargetAtTime(toneMix*0.5,t,0.08);V.cg.gain.setTargetAtTime(toneMix*0.35*d.retro,t,0.3);
+    const ref=toneMix>0.5?f:pingHz(i);
+    V.filt.frequency.setTargetAtTime(clamp(ref*(1.2+12*d.bright*d.bright)*(0.15+0.85*d.h),60,18000),t,0.08);
+    const db=b.mix+d.dyn-8*(1-d.h);V.vg.gain.setTargetAtTime(on?Math.pow(10,db/20):0,t,0.1);
+    V.pg.gain.setTargetAtTime(1-d.blur,t,0.1);V.dg.gain.setTargetAtTime(d.blur*0.7,t,0.1);
+    setPos(V.pan,d.th,d.el,t);
+    const N=au.nv[i];
+    if(st.natal&&on){const nb=st.natal.bodies[i],th=-90-(nb.lon-st.natal.asc);N.o.frequency.setTargetAtTime(clamp(Math.pow(2,32+offs(i))/(b.P*DAY)*Math.pow(2,st.S+st.D-32),0.001,18000),t,0.06);
+      N.g.gain.setTargetAtTime(Math.pow(10,(b.mix-14)/20)*toneMix,t,0.2);setPos(N.pan,th,nb.lat,t);}
+    else N.g.gain.setTargetAtTime(0,t,0.2);
+  });
+}
+// pulse scheduler: pulses at integer crossings of the oscillator phase 2^(D+o)·φ, extrapolated from the latest sample
+const scheduler={last:new Array(NB).fill(null),reset(){this.last.fill(null);},
+  run(){
+    if(!au||!rateSample||au.ctx.state!=='running')return;
+    const ctx=au.ctx,now=ctx.currentTime,LA=0.18,pn=performance.now(),aOff=now-pn/1000;
+    derived.forEach((d,i)=>{
+      const R=d.pulseRate;if(st.mute[i]||!(R>0)||R>28||!st.playing){this.last[i]=null;return;}
+      const mix=1-sstep(6,24,R);if(mix<=0.01)return;
+      const k=Math.pow(2,st.D+offs(i)),rs=rateSample;
+      if(!rs.prate[i])return;
+      const Phi=tp=>(rs.cum[i]+rs.prate[i]*(tp-rs.perf)/1000)*k; // oscillator cycles at perf time tp (ms)
+      const p0=Phi(pn),p1=Phi(pn+LA*1000),dirp=Math.sign(p1-p0)||1;
+      if(this.last[i]===null||Math.abs(this.last[i]-p0)>4)this.last[i]=dirp>0?Math.floor(p0):Math.ceil(p0);
+      const tau=clamp(0.5/R,0.03,0.6),retro=d.retro>0.5;
+      for(let guard=0;guard<64;guard++){
+        const nk=this.last[i]+dirp;
+        if(dirp>0?nk>p1:nk<p1)break;
+        this.last[i]=nk;
+        let ta=rs.perf/1000+(nk/k-rs.cum[i])/rs.prate[i]+aOff;
+        if(ta<now+0.005)ta=now+0.005;
+        ping(i,ta,tau,retro,mix,d);
+      }
+    });
+  }};
+function ping(i,t,tau,retro,mix,d){
+  const ctx=au.ctx,o=ctx.createOscillator(),g=ctx.createGain();
+  o.setPeriodicWave(au.pingW[Math.min(3,Math.floor(d.bright*4))]);o.frequency.value=pingHz(i);
+  const pk=0.55*mix,start=retro?Math.max(ctx.currentTime,t-tau):t;
+  g.gain.setValueAtTime(0,start);
+  if(retro){g.gain.linearRampToValueAtTime(pk,t);g.gain.linearRampToValueAtTime(0,t+0.006);}
+  else{g.gain.linearRampToValueAtTime(pk,t+0.004);g.gain.setTargetAtTime(0,t+0.004,tau/3);}
+  o.connect(g).connect(au.v[i].filt);o.start(start);o.stop(t+(retro?0.02:tau*2+0.05));o.onended=()=>{o.disconnect();g.disconnect();};
+}
+function chime(i,j,ai){
+  if(!au||!st.chimes||au.chimeCount>5)return;au.chimeCount++;setTimeout(()=>au.chimeCount--,1000);
+  const ctx=au.ctx,t=ctx.currentTime+0.01,g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.09,t+0.01);g.gain.setTargetAtTime(0,t+0.02,0.7);g.connect(au.master);
+  const n=[1,6,4,3,2][ai];
+  [pingHz(i)*2,pingHz(j)*2,pingHz(i)*n].forEach((f,k)=>{let x=f;while(x>2400)x/=2;const o=ctx.createOscillator();o.frequency.value=x;const og=ctx.createGain();og.gain.value=k===2?0.4:1;o.connect(og).connect(g);o.start(t);o.stop(t+4);o.onended=()=>{o.disconnect();og.disconnect();};});
+}
+
+// ---------- MIDI ----------
+const midi={acc:null,out:null,
+  async enable(){
+    if(!navigator.requestMIDIAccess){$('midiNote').textContent='Web MIDI is not available in this browser.';return;}
+    try{this.acc=await navigator.requestMIDIAccess({sysex:false});}
+    catch(e){$('midiNote').textContent='MIDI was blocked here. Download the file and open it from localhost in Chrome.';return;}
+    const fill=()=>{const outs=[...this.acc.outputs.values()];$('midiOut').innerHTML='<option value="">—</option>'+outs.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');if(outs.length){$('midiOut').value=outs[0].id;this.out=outs[0];}$('midiNote').textContent=outs.length?'MIDI ready.':'No MIDI outputs found (on a Mac, enable the IAC bus).';};
+    fill();this.acc.onstatechange=fill;
+  },
+  ch(i){return(+$('midiCh').value+i)&15;},
+  send(b,ts){if(this.out)try{this.out.send(b,ts);}catch(e){}},
+  cc14(ch,cc,v){v=Math.round(clamp(v,0,1)*16383);this.send([0xB0|ch,cc,v>>7]);this.send([0xB0|ch,cc+32,v&127]);},
+  note(ch,n,vel){if(!this.out||!$('mEv').checked)return;const t=performance.now();this.send([0x90|ch,n,vel],t);this.send([0x80|ch,n,0],t+120);},
+  transport(on){if(this.out&&$('mClk').checked)this.send([on?0xFA:0xFC]);},
+  lastCC:[],
+  stream(){
+    if(!this.out||!$('mCC').checked)return;
+    derived.forEach((d,i)=>{
+      const vals=[norm(d.th)/360,(d.el+90)/180,d.lon/360,d.elong/180,(d.dyn+12)/24,d.ph],ch=this.ch(i);
+      const last=this.lastCC[i]||(this.lastCC[i]=[]);
+      vals.forEach((v,k)=>{const q=Math.round(clamp(v,0,1)*16383);if(q!==last[k]){last[k]=q;this.cc14(ch,16+k,v);}});
+    });
+  }};
+$('midiBtn').onclick=()=>midi.enable();
+$('midiOut').onchange=e=>{midi.out=midi.acc?midi.acc.outputs.get(e.target.value)||null:null;};
+const clock={m:null,last:null,reset(){this.last=null;},
+  run(){
+    if(!midi.out||!$('mClk').checked||!rateSample||!st.playing)return;
+    const i=+$('clockBody').value,rs=rateSample,R=Math.abs(rs.prate[i]); // cycles per real second
+    if(!(R>0))return;
+    if(this.m===null||!isFinite(this.m)||R*Math.pow(2,this.m)*60<70||R*Math.pow(2,this.m)*60>180){this.m=Math.ceil(Math.log2(80/(R*60)));this.last=null;}
+    const k=Math.pow(2,this.m)*24,pn=performance.now(),Q=tp=>(rs.cum[i]+rs.prate[i]*(tp-rs.perf)/1000)*k;
+    const q0=Q(pn),q1=Q(pn+120),dq=Math.sign(q1-q0)||1;
+    if(this.last===null||Math.abs(this.last-q0)>48)this.last=dq>0?Math.floor(q0):Math.ceil(q0);
+    for(let g=0;g<200;g++){const n=this.last+dq;if(dq>0?n>q1:n<q1)break;this.last=n;const ts=rs.perf+(n/k-rs.cum[i])/rs.prate[i]*1000;midi.send([0xF8],Math.max(pn,ts));}
+  }};
+
+// ---------- engine loop ----------
+const AS=['conj','sext','sq','tri','opp'];
+const pairPrev={};
+function logEvent(txt){
+  const ul=$('events');if(ul.dataset.init!=='1'){ul.innerHTML='';ul.dataset.init='1';}
+  const li=document.createElement('li');const tm=document.createElement('time');tm.textContent=fmtSky(st.ut,st.tz);const sp=document.createElement('span');sp.textContent=txt;li.append(tm,sp);ul.prepend(li);
+  while(ul.children.length>8)ul.lastChild.remove();
+}
+const halfName=['enters Libra','Full Moon','inferior conjunction','inferior conjunction','opposition','opposition','opposition','opposition','opposition','opposition'];
+const zeroName=['enters Aries (March equinox)','New Moon','superior conjunction','superior conjunction','conjunction with the Sun','conjunction with the Sun','conjunction with the Sun','conjunction with the Sun','conjunction with the Sun','conjunction with the Sun'];
+function tick(){
+  const pn=performance.now(),dt=Math.min(0.25,(pn-lastPerf)/1000);lastPerf=pn;
+  st.S+=(st.St-st.S)*(1-Math.exp(-dt/0.8));if(Math.abs(st.St-st.S)<0.002)st.S=st.St;
+  const speed=Math.pow(2,st.S);let dUt=0;
+  if(st.playing){dUt=st.dir*speed*dt/DAY;st.ut+=dUt;if(st.ut>UT_MAX){st.ut=UT_MAX;st.dir=-1;$('revBtn').textContent='Forward time';logEvent('Reached 2500: time reverses');}if(st.ut<UT_MIN){st.ut=UT_MIN;st.dir=1;$('revBtn').textContent='Reverse time';logEvent('Reached 1600: time runs forward');}}
+  sky=computeSky(st.ut,st.obs);
+  const delta=0.02,ahead=corePhases(st.ut+delta);
+  const stepDays=speed*0.033/DAY; // sky days per engine frame
+  const ascRef=st.frame==='chart'?(st.natal?st.natal.asc:sky.asc):0;
+  const nd=sky.bodies.map((b,i)=>{
+    const B=BODIES[i];
+    let pr=wrapPh(ahead[i].ph-b.ph)/delta; // cycles per day, true momentary
+    if(!(pr>0)||stepDays>0.05*B.P)pr=1/B.P;
+    const lonRate=wrap180(ahead[i].lon-b.lon)/delta;
+    if(cum[i]===null||!prev)cum[i]=b.ph;else{const pred=pr*dUt;cum[i]+=pred+wrapPh(b.ph-(prev[i].ph+pred));}
+    const f=pr/DAY*speed*Math.pow(2,st.D+offs(i));
+    const pulseRate=pr/DAY*speed*Math.pow(2,st.D+offs(i));
+    let th,el;
+    if(st.frame==='sky'){th=b.az-st.head;el=b.alt;}else{th=-90-(b.lon-ascRef);el=b.lat;}
+    th=wrap180(th);
+    const prevD=derived[i];
+    let angSp=0;if(prevD&&dt>0){angSp=Math.abs(wrap180(th-prevD.th))/dt;}
+    if(st.frame==='sky')angSp=Math.max(angSp,360*speed/86164); // diurnal rotation rate
+    else angSp=Math.max(angSp,Math.abs(lonRate)*speed/DAY);
+    const blur=sstep(150,700,angSp);
+    const bright=B.id==='Sun'?1:0.12+0.88*sstep(4,60,b.elong);
+    const dyn=B.id==='Sun'?0:clamp(-st.kmag*(b.mag-B.mean),-12,12);
+    const h=st.earth?sstep(-3,2,b.alt):1;
+    const retroT=(B.id!=='Sun'&&B.id!=='Moon'&&lonRate<0)?1:0;
+    const retro=prevD?prevD.retro+(retroT-prevD.retro)*0.08:retroT;
+    return{...b,pr,lonRate,f,pulseRate,th,el,blur,bright,dyn,h,retro,retroT,ph:b.ph};
+  });
+  // events (only when the sky moves slowly enough to resolve them)
+  if(prev&&derived.length&&st.playing){
+    nd.forEach((d,i)=>{
+      const o=derived[i],B=BODIES[i],ch=midi.ch(i);
+      const dp=wrapPh(d.ph-o.ph);
+      if(Math.abs(dp)<0.2){
+        const a=o.ph*2,b=(o.ph+dp)*2,fa=Math.floor(a),fb=Math.floor(b);
+        if(fa!==fb){const m=dp>0?fb:fa,half=((m%2)+2)%2===1;logEvent(`${B.id} ${half?halfName[i]:zeroName[i]}`);midi.note(ch,60,half?64:127);}
+      }
+      if(stepDays<0.02&&Math.sign(d.alt)!==Math.sign(o.alt)){const up=(d.alt>o.alt);logEvent(`${B.id} ${up?'rises':'sets'}`);midi.note(ch,up?36:48,100);}
+      if(stepDays<2&&o.retroT!==d.retroT&&B.id!=='Sun'&&B.id!=='Moon'){logEvent(`${B.id} stations ${d.retroT?'retrograde':'direct'}`);midi.note(ch,72,d.retroT?127:64);}
+    });
+    if(stepDays<1)for(let i=0;i<NB;i++)for(let j=i+1;j<NB;j++){
+      const sg=wrap180(nd[i].lon-nd[j].lon),s=Math.abs(sg),key=i*16+j,psg=pairPrev[key];
+      if(psg!==undefined)ASPECTS.forEach((A,ai)=>{
+        const ps=Math.abs(psg);let hit;
+        if(A.a===0)hit=s<4&&Math.abs(psg)<4&&Math.sign(sg)!==Math.sign(psg);
+        else if(A.a===180)hit=s>176&&ps>176&&Math.sign(sg)!==Math.sign(psg);
+        else hit=Math.abs(s-A.a)<4&&Math.sign(s-A.a)!==Math.sign(ps-A.a);
+        if(hit){
+        logEvent(`${BODIES[i].id} ${A.n} ${BODIES[j].id} exact`);chime(i,j,ai);
+        if(midi.out&&$('mEv').checked){midi.send([0xBF,22,i]);midi.send([0xBF,23,j]);midi.note(15,36+ai,100);}
+      }});
+      pairPrev[key]=sg;
+    }
+  }
+  if(!prev||stepDays>=1){for(let i=0;i<NB;i++)for(let j=i+1;j<NB;j++)pairPrev[i*16+j]=wrap180(sky.bodies[i].lon-sky.bodies[j].lon);}
+  derived=nd;prev=sky.bodies;
+  // rate sample for schedulers: cumulative phase (cycles) and rate (cycles per real ms)
+  rateSample={perf:pn,cum:cum.slice(),prate:nd.map(d=>st.playing?d.pr*speed*st.dir/DAY:0)};
+  updateAudio();scheduler.run();midi.stream();clock.run();
+}
+function wrapPh(x){x=x-Math.floor(x);return x>0.5?x-1:x;}
+
+// ---------- drawing ----------
+const cv=$('wheel'),cx=cv.getContext('2d');
+function fmtLon(l){const s=Math.floor(l/30),d=l-s*30,dd=Math.floor(d),mm=Math.floor((d-dd)*60);return`${dd}°${String(mm).padStart(2,'0')}′ ${SIGNS[s]}${VS}`;}
+function draw(){
+  requestAnimationFrame(draw);if(!sky||!derived.length)return;
+  const r=cv.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1),W=Math.round(r.width*dpr),H=Math.round(r.height*dpr);
+  if(!W||!H)return;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
+  const c=cx;c.setTransform(dpr,0,0,dpr,0,0);const w=r.width,h=r.height,X=w/2,Y=h/2,R=Math.min(w,h)/2-30;
+  c.clearRect(0,0,w,h);
+  const g=c.createRadialGradient(X,Y,R*0.1,X,Y,R*1.1);g.addColorStop(0,'#173039');g.addColorStop(1,'#0b1519');c.fillStyle=g;c.beginPath();c.arc(X,Y,R,0,TAU);c.fill();
+  c.strokeStyle='#2c5361';c.lineWidth=1;c.fillStyle='#8fa9b2';c.textAlign='center';c.textBaseline='middle';
+  const P=(th,rr)=>[X+Math.sin(th*D2R)*rr,Y-Math.cos(th*D2R)*rr];
+  let pos;
+  if(st.frame==='sky'){
+    const rad=alt=>R*(alt>=0?(90-alt)/180:0.5+(-alt)/180);
+    c.fillStyle='rgba(0,0,0,0.28)';c.beginPath();c.arc(X,Y,R,0,TAU);c.arc(X,Y,R/2,0,TAU,true);c.fill();
+    [R/2,R/6,R/3].forEach(q=>{c.beginPath();c.arc(X,Y,q,0,TAU);c.stroke();});
+    c.fillStyle='#8fa9b2';c.font='600 13px "IBM Plex Sans"';
+    ['N','E','S','W'].forEach((n,k)=>{const[px,py]=P(k*90-st.head,R/2+14);c.fillText(n,px,py);});
+    c.font='12px "IBM Plex Sans"';c.fillText('horizon',X,Y+R/2-12);c.fillText('zenith',X,Y-12);c.fillText('below the horizon',X,Y+R*0.78);
+    pos=derived.map(d=>P(d.th,rad(d.alt)));
+  }else{
+    const ascRef=st.frame==='chart'?(st.natal?st.natal.asc:sky.asc):0,TH=l=>-90-(l-ascRef);
+    c.lineWidth=1;[R,R*0.86,R*0.3].forEach(q=>{c.beginPath();c.arc(X,Y,q,0,TAU);c.stroke();});
+    for(let s=0;s<12;s++){const[a1,b1]=P(TH(s*30),R*0.86),[a2,b2]=P(TH(s*30),R);c.beginPath();c.moveTo(a1,b1);c.lineTo(a2,b2);c.stroke();const[tx,ty]=P(TH(s*30+15),R*0.93);c.fillStyle='#b8ccd2';c.font='17px serif';c.fillText(SIGNS[s]+VS,tx,ty);}
+    if(st.frame==='chart'){const A=st.natal||sky;c.strokeStyle='#ff6b4a';c.lineWidth=1.5;[[A.asc,'ASC'],[A.mc,'MC']].forEach(([l,n])=>{const[a,b]=P(TH(l),R*0.86),[a2,b2]=P(TH(l+180),R*0.86);c.beginPath();c.moveTo(a,b);c.lineTo(a2,b2);c.stroke();c.fillStyle='#ff6b4a';c.font='600 12px "IBM Plex Sans"';const[tx,ty]=P(TH(l),R*0.8);c.fillText(n,tx,ty);});
+      if(st.natal){c.font='14px serif';st.natal.bodies.forEach((b,i)=>{const[px,py]=P(TH(b.lon),R*0.4);c.globalAlpha=0.55;c.fillStyle=BODIES[i].col;c.fillText(BODIES[i].g+VS,px,py);c.globalAlpha=1;});}}
+    pos=derived.map(d=>P(TH(d.lon),R*0.68));
+    // aspect lines
+    for(let i=0;i<NB;i++)for(let j=i+1;j<NB;j++){if(st.mute[i]||st.mute[j])continue;const s=Math.abs(wrap180(derived[i].lon-derived[j].lon));
+      for(const A of ASPECTS){const orb=Math.abs(s-A.a);if(A.a>0&&orb<3){c.strokeStyle=A.c;c.globalAlpha=0.25+0.5*(1-orb/3);c.lineWidth=1;c.beginPath();c.moveTo(...pos[i]);c.lineTo(...pos[j]);c.stroke();c.globalAlpha=1;}}}
+  }
+  // listener
+  c.fillStyle='#e3edf0';c.beginPath();c.arc(X,Y,5,0,TAU);c.fill();c.beginPath();c.moveTo(X,Y-13);c.lineTo(X-5,Y-5);c.lineTo(X+5,Y-5);c.fill();
+  derived.forEach((d,i)=>{
+    if(st.mute[i])return;const B=BODIES[i],[px,py]=pos[i],sz=clamp(13-d.mag*0.45,6,18)+(i===0?6:0);
+    c.globalAlpha=0.35+0.65*d.h;c.fillStyle=B.col;
+    const glow=c.createRadialGradient(px,py,0,px,py,sz*1.6);glow.addColorStop(0,B.col);glow.addColorStop(1,'rgba(0,0,0,0)');
+    c.globalAlpha*=0.35*(0.4+d.bright);c.fillStyle=glow;c.beginPath();c.arc(px,py,sz*1.6,0,TAU);c.fill();
+    c.globalAlpha=0.4+0.6*d.h;c.fillStyle=B.col;c.font=`${Math.round(sz+6)}px serif`;c.fillText(B.g+VS,px,py);
+    if(d.retroT){c.font='11px "IBM Plex Sans"';c.fillText('℞',px+sz,py-sz*0.8);}
+    c.globalAlpha=1;
+  });
+  if(derived[0].blur>0.3){c.fillStyle='#8fa9b2';c.font='12px "IBM Plex Sans"';c.fillText('sky spinning faster than hearing can follow: positions blur',X,Y+R+18);}
+}
+function ui(){
+  if(!sky)return;
+  $('skyClock').textContent=fmtSky(st.ut,st.tz);
+  $('skyMeta').textContent=`${st.tz} · ${st.obs.lat.toFixed(2)}°, ${st.obs.lon.toFixed(2)}° · ${st.playing?(st.dir>0?'forward':'backward'):'paused'}`;
+  const sp=Math.pow(2,st.S),dur=s=>s<1?`${(s*1000).toFixed(0)} ms`:s<120?`${s.toFixed(1)} s`:s<7200?`${(s/60).toFixed(1)} min`:s<172800?`${(s/3600).toFixed(1)} h`:`${(s/86400).toFixed(1)} days`;
+  $('sVal').textContent=`2^${st.S.toFixed(2)}`;$('sDesc').textContent=st.S<0.01?'real time':`1 day ≈ ${dur(DAY/sp)}, 1 year ≈ ${dur(365.2422*DAY/sp)}`;
+  $('dVal').textContent=`+${st.D}`;$('pVal').textContent=(st.S+st.D).toFixed(2);$('kVal').textContent=`${st.kmag.toFixed(1)} dB/mag`;
+  derived.forEach((d,i)=>{
+    $('z'+i).textContent=fmtLon(d.lon)+(d.retroT?' ℞':'');$('a'+i).textContent=`${d.alt.toFixed(1)}°`;$('e'+i).textContent=i?`${d.elong.toFixed(1)}°`:'—';
+    $('m'+i).textContent=d.mag.toFixed(1);
+    const tm=d.f<18000?sstep(6,24,d.f):0;$('f'+i).textContent=tm>0.02?(d.f<1000?d.f.toFixed(2):d.f.toFixed(0)):'·';
+    const R=d.pulseRate;$('p'+i).textContent=R<=28&&R>0?(R>=1?`${R.toFixed(2)}/s`:`every ${dur(1/R)}`):'·';
+  });
+}
+engineNote();
+setInterval(tick,33);setInterval(ui,250);requestAnimationFrame(draw);
+setTimeout(()=>{if(ENG===FB&&!window.Astronomy)engineNote();},3000);
+}
+</script>
+</body>
+</html>
