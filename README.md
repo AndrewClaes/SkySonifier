@@ -4,6 +4,8 @@
 >
 > a browser app that lets you hear the solar system from your own spot on Earth: every body's synodic cycle transposed up by octaves into a tone, placed around your head where it really is in the sky, with MIDI out for everything.
 
+## live link
+https://andrewclaes.net/attachments/Sky_Sonifier_v0.1.html
 
 ## what
 Sky Sonifier turns the sky into sound, from one live ephemeris:
@@ -11,7 +13,7 @@ Sky Sonifier turns the sky into sound, from one live ephemeris:
 - **space** · every body is placed where it actually is: real azimuth and altitude from your location, or the zodiac around your head. On headphones it uses HRTF binaural panning.
 - **time** · the sky can run at real time or up to 2²⁶ times faster, forwards or backwards. Slow cycles become pulses with a downbeat on each conjunction; fast ones turn into tones.
 
-The idea of hearing orbital cycles as octave-transposed tones comes from Hans Cousto's *Cosmic Octave*, the same source as the planet LFOs in [[AVShtml]]. Sky Sonifier takes it further: no averages, but the real sky at a real moment and place, as accurate as the astronomy allows.
+The idea of hearing orbital cycles as octave-transposed tones comes from Hans Cousto's *Cosmic Octave*, the same source as the planet LFOs in AVShtml. Sky Sonifier takes it further: no averages, but the real sky at a real moment and place, as accurate as the astronomy allows.
 
 Everything lives in **one HTML file**. It loads [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and friends, about 1 arcminute) when there is an internet connection, and falls back on a built-in Keplerian approximation when there is not. Nothing you enter leaves the computer. It is made for Google Chrome; MIDI needs Chrome.
 
